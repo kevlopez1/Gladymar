@@ -37,6 +37,8 @@ export interface GastoMeta {
   totalUsd: number;
   totalMensajes: number;
   porCategoria: GastoPorCategoria[];
+  /** Totales por mes. Es lo que pide Contabilidad: un cargo se imputa a un período. */
+  porMes: { mes: string; mensajes: number; costoUsd: number; porCategoria: GastoPorCategoria[] }[];
   porDia: { fecha: string; mensajes: number; costoUsd: number }[];
 }
 
@@ -94,6 +96,7 @@ export async function gastoDeMeta(dias = 60): Promise<GastoMeta | { error: strin
   const puntos = (cuerpo.pricing_analytics?.data ?? []).flatMap((d) => d.data_points ?? []);
 
   const porCategoria = new Map<string, GastoPorCategoria>();
+  const porMes = new Map<string, { mes: string; mensajes: number; costoUsd: number; cats: Map<string, GastoPorCategoria> }>();
   const porDia = new Map<string, { fecha: string; mensajes: number; costoUsd: number }>();
   let totalUsd = 0;
   let totalMensajes = 0;
@@ -112,6 +115,16 @@ export async function gastoDeMeta(dias = 60): Promise<GastoMeta | { error: strin
 
     if (p.start != null) {
       const fecha = fechaBolivia(p.start);
+      const mes = fecha.slice(0, 7);
+      const acumMes = porMes.get(mes) ?? { mes, mensajes: 0, costoUsd: 0, cats: new Map<string, GastoPorCategoria>() };
+      acumMes.mensajes += mensajes;
+      acumMes.costoUsd += costo;
+      const catMes = acumMes.cats.get(cat) ?? { categoria: cat, mensajes: 0, costoUsd: 0 };
+      catMes.mensajes += mensajes;
+      catMes.costoUsd += costo;
+      acumMes.cats.set(cat, catMes);
+      porMes.set(mes, acumMes);
+
       const acumDia = porDia.get(fecha) ?? { fecha, mensajes: 0, costoUsd: 0 };
       acumDia.mensajes += mensajes;
       acumDia.costoUsd += costo;
@@ -130,6 +143,16 @@ export async function gastoDeMeta(dias = 60): Promise<GastoMeta | { error: strin
     porCategoria: [...porCategoria.values()]
       .map((c) => ({ ...c, costoUsd: redondear(c.costoUsd) }))
       .sort((a, b) => b.costoUsd - a.costoUsd),
+    porMes: [...porMes.values()]
+      .map((m) => ({
+        mes: m.mes,
+        mensajes: m.mensajes,
+        costoUsd: redondear(m.costoUsd),
+        porCategoria: [...m.cats.values()]
+          .map((c) => ({ ...c, costoUsd: redondear(c.costoUsd) }))
+          .sort((a, b) => b.costoUsd - a.costoUsd),
+      }))
+      .sort((a, b) => a.mes.localeCompare(b.mes)),
     porDia: [...porDia.values()]
       .map((d) => ({ ...d, costoUsd: redondear(d.costoUsd) }))
       .sort((a, b) => a.fecha.localeCompare(b.fecha)),

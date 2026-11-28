@@ -2241,6 +2241,13 @@ async function loguearGastoMeta(): Promise<void> {
     `💳 WhatsApp/Meta ${g.desde} a ${g.hasta}: USD ${g.totalUsd.toFixed(2)} ` +
       `en ${g.totalMensajes} mensaje(s) entregado(s). Por categoría: ${detalle}.`,
   );
+  // Por mes, que es como se imputa un cargo a un período contable.
+  for (const m of g.porMes) {
+    console.log(
+      `💳 ${m.mes}: USD ${m.costoUsd.toFixed(2)} (${m.mensajes} msj.) — ` +
+        m.porCategoria.map((c) => `${c.categoria} USD ${c.costoUsd.toFixed(2)}`).join(", "),
+    );
+  }
 }
 
 // Seguimiento al asesor: cada 30 min se mira si hay leads derivados sin
