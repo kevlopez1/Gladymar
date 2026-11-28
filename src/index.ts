@@ -2216,6 +2216,33 @@ async function loguearUso(): Promise<void> {
       (hoy ? ` Hoy (${hoy.fecha}): ${hoy.llamadas} llamada(s).` : ""),
   );
 }
+/**
+ * Lo que Meta cobra por WhatsApp, también en el log.
+ *
+ * Va al lado del consumo de tokens porque son los dos gastos del bot y se
+ * miran juntos: Anthropic cobra el modelo, Meta cobra los mensajes. Hasta el
+ * 27/11/2026 el de Meta solo aparecía en el extracto de la tarjeta, sin
+ * detalle, y Contabilidad no podía imputarlo a un centro de costos.
+ *
+ * Separado por categoría, que es lo que contesta la pregunta de siempre: si el
+ * cargo lo generó una campaña (MARKETING) o la atención a clientes
+ * (SERVICE/UTILITY).
+ */
+async function loguearGastoMeta(): Promise<void> {
+  const g = await gastoDeMeta(60);
+  if ("error" in g) {
+    console.warn(`💳 No pude leer el gasto de WhatsApp en Meta: ${g.error}`);
+    return;
+  }
+  const detalle = g.porCategoria.length
+    ? g.porCategoria.map((c) => `${c.categoria} USD ${c.costoUsd.toFixed(2)} (${c.conversaciones} conv.)`).join(", ")
+    : "sin consumo informado";
+  console.log(
+    `💳 WhatsApp/Meta ${g.desde} a ${g.hasta}: USD ${g.totalUsd.toFixed(2)} ` +
+      `en ${g.totalConversaciones} conversación(es). Por categoría: ${detalle}.`,
+  );
+}
+
 // Seguimiento al asesor: cada 30 min se mira si hay leads derivados sin
 // resultado a los que ya les toca la pregunta. El intervalo es del chequeo, no
 // de la pregunta: cada lead se pregunta según config.seguimientoAsesor.horas.
@@ -2631,9 +2658,13 @@ if (sondeoHabilitado()) {
   })();
 }
 
-const usoTimer = setInterval(() => void loguearUso(), 60 * 60 * 1000);
+const usoTimer = setInterval(() => {
+  void loguearUso();
+  void loguearGastoMeta();
+}, 60 * 60 * 1000);
 if (typeof usoTimer.unref === "function") usoTimer.unref();
 void loguearUso();
+void loguearGastoMeta();
 
 // Plantilla de avisos al equipo: se verifica/crea al arrancar. Best-effort — si
 // Meta falla, el bot arranca igual y los avisos siguen saliendo como texto
