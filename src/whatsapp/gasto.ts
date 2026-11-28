@@ -6,12 +6,16 @@
  * costos, así que hace falta el detalle de qué lo generó. El extracto de la
  * tarjeta trae un total y nada más.
  *
- * El dato sale de `conversation_analytics` de la WABA, que es la misma fuente
- * que muestra WhatsApp Manager: cuántas conversaciones hubo por día y por
- * categoría (MARKETING, UTILITY, SERVICE, AUTHENTICATION) y cuánto costó cada
- * grupo. Con eso se separa lo que gastó el chatbot atendiendo clientes
- * (SERVICE/UTILITY) de lo que gastó una campaña (MARKETING), que era
+ * El dato sale de `pricing_analytics` de la WABA, que es la misma fuente que
+ * muestra WhatsApp Manager: cuántos mensajes se entregaron por día y por
+ * categoría de precio (MARKETING, UTILITY, SERVICE, AUTHENTICATION) y cuánto
+ * costó cada grupo. Con eso se separa lo que gastó el chatbot atendiendo
+ * clientes (SERVICE/UTILITY) de lo que gastó una campaña (MARKETING), que era
  * justamente la duda.
+ *
+ * NO se usa `conversation_analytics`, que es lo primero que uno encuentra: Meta
+ * lo dio de baja el 1/11/2026 junto con el cobro por conversación, y desde esa
+ * fecha responde "Invalid parameter". Hoy se cobra por mensaje entregado.
  *
  * OJO: esto NO reemplaza la factura. El comprobante con el número de
  * referencia del cargo lo emite Meta en WhatsApp Manager → Facturación. Esto
@@ -21,7 +25,7 @@ import { config } from "../config.js";
 
 export interface GastoPorCategoria {
   categoria: string;
-  conversaciones: number;
+  mensajes: number;
   costoUsd: number;
 }
 
@@ -31,17 +35,17 @@ export interface GastoMeta {
   hasta: string;
   moneda: "USD";
   totalUsd: number;
-  totalConversaciones: number;
+  totalMensajes: number;
   porCategoria: GastoPorCategoria[];
-  porDia: { fecha: string; conversaciones: number; costoUsd: number }[];
+  porDia: { fecha: string; mensajes: number; costoUsd: number }[];
 }
 
 /** Un punto de la respuesta de Meta. Solo se declaran los campos que se usan. */
 interface PuntoMeta {
   start?: number;
-  conversation?: number;
+  volume?: number;
   cost?: number;
-  conversation_category?: string;
+  pricing_category?: string;
 }
 
 const DIA = 86_400;
@@ -60,21 +64,26 @@ export async function gastoDeMeta(dias = 60): Promise<GastoMeta | { error: strin
   const { wabaId, accessToken, apiVersion } = config.whatsapp;
   if (!wabaId || !accessToken) return { error: "Falta WHATSAPP_WABA_ID o el token de WhatsApp." };
 
+  // Meta guarda un año de estos datos desde el 1/12/2025.
   const hasta = Math.floor(Date.now() / 1000);
-  const desde = hasta - Math.max(1, Math.min(dias, 90)) * DIA;
+  const desde = hasta - Math.max(1, Math.min(dias, 365)) * DIA;
 
-  // phone_numbers([]) = todos los números de la cuenta. La dimensión de
-  // categoría es la que permite separar campaña de atención.
+  // Sin phone_numbers se incluyen todos los números de la cuenta. La dimensión
+  // de categoría es la que permite separar campaña de atención.
+  //
+  // `fields` va SIN codificar: Meta espera los paréntesis y las comas tal cual
+  // (es el `-g` de su propio ejemplo en curl), y son caracteres válidos en una
+  // query string. Codificados, responde "Invalid parameter".
   const campos =
-    `conversation_analytics.start(${desde}).end(${hasta}).granularity(DAILY)` +
-    `.phone_numbers([]).dimensions(["CONVERSATION_CATEGORY"])`;
+    `pricing_analytics.start(${desde}).end(${hasta}).granularity(DAILY)` +
+    `.dimensions(PRICING_CATEGORY,PRICING_TYPE).metric_types(COST,VOLUME)`;
   const url =
     `https://graph.facebook.com/${apiVersion}/${wabaId}` +
-    `?fields=${encodeURIComponent(campos)}&access_token=${encodeURIComponent(accessToken)}`;
+    `?fields=${campos}&access_token=${encodeURIComponent(accessToken)}`;
 
   const res = await fetch(url);
   const cuerpo = (await res.json().catch(() => null)) as {
-    conversation_analytics?: { data?: { data_points?: PuntoMeta[] }[] };
+    pricing_analytics?: { data?: { data_points?: PuntoMeta[] }[] };
     error?: { message?: string };
   } | null;
 
@@ -82,29 +91,29 @@ export async function gastoDeMeta(dias = 60): Promise<GastoMeta | { error: strin
     return { error: cuerpo?.error?.message || `Meta respondió ${res.status}.` };
   }
 
-  const puntos = (cuerpo.conversation_analytics?.data ?? []).flatMap((d) => d.data_points ?? []);
+  const puntos = (cuerpo.pricing_analytics?.data ?? []).flatMap((d) => d.data_points ?? []);
 
   const porCategoria = new Map<string, GastoPorCategoria>();
-  const porDia = new Map<string, { fecha: string; conversaciones: number; costoUsd: number }>();
+  const porDia = new Map<string, { fecha: string; mensajes: number; costoUsd: number }>();
   let totalUsd = 0;
-  let totalConversaciones = 0;
+  let totalMensajes = 0;
 
   for (const p of puntos) {
     const costo = Number(p.cost) || 0;
-    const conversaciones = Number(p.conversation) || 0;
+    const mensajes = Number(p.volume) || 0;
     totalUsd += costo;
-    totalConversaciones += conversaciones;
+    totalMensajes += mensajes;
 
-    const cat = p.conversation_category || "SIN_CATEGORIA";
-    const acumCat = porCategoria.get(cat) ?? { categoria: cat, conversaciones: 0, costoUsd: 0 };
-    acumCat.conversaciones += conversaciones;
+    const cat = p.pricing_category || "SIN_CATEGORIA";
+    const acumCat = porCategoria.get(cat) ?? { categoria: cat, mensajes: 0, costoUsd: 0 };
+    acumCat.mensajes += mensajes;
     acumCat.costoUsd += costo;
     porCategoria.set(cat, acumCat);
 
     if (p.start != null) {
       const fecha = fechaBolivia(p.start);
-      const acumDia = porDia.get(fecha) ?? { fecha, conversaciones: 0, costoUsd: 0 };
-      acumDia.conversaciones += conversaciones;
+      const acumDia = porDia.get(fecha) ?? { fecha, mensajes: 0, costoUsd: 0 };
+      acumDia.mensajes += mensajes;
       acumDia.costoUsd += costo;
       porDia.set(fecha, acumDia);
     }
@@ -117,7 +126,7 @@ export async function gastoDeMeta(dias = 60): Promise<GastoMeta | { error: strin
     hasta: fechaBolivia(hasta),
     moneda: "USD",
     totalUsd: redondear(totalUsd),
-    totalConversaciones,
+    totalMensajes,
     porCategoria: [...porCategoria.values()]
       .map((c) => ({ ...c, costoUsd: redondear(c.costoUsd) }))
       .sort((a, b) => b.costoUsd - a.costoUsd),

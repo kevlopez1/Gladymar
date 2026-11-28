@@ -2235,11 +2235,11 @@ async function loguearGastoMeta(): Promise<void> {
     return;
   }
   const detalle = g.porCategoria.length
-    ? g.porCategoria.map((c) => `${c.categoria} USD ${c.costoUsd.toFixed(2)} (${c.conversaciones} conv.)`).join(", ")
+    ? g.porCategoria.map((c) => `${c.categoria} USD ${c.costoUsd.toFixed(2)} (${c.mensajes} msj.)`).join(", ")
     : "sin consumo informado";
   console.log(
     `💳 WhatsApp/Meta ${g.desde} a ${g.hasta}: USD ${g.totalUsd.toFixed(2)} ` +
-      `en ${g.totalConversaciones} conversación(es). Por categoría: ${detalle}.`,
+      `en ${g.totalMensajes} mensaje(s) entregado(s). Por categoría: ${detalle}.`,
   );
 }
 
