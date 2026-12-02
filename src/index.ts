@@ -2444,7 +2444,12 @@ if (config.visualizadorEnvio && config.roomvo.url) {
 
 if (config.plantillaEnvio) {
   void (async () => {
-    const [nombre, destinoCrudo, media] = config.plantillaEnvio.split("|").map((x) => x.trim());
+    // nombre | destinos | media | texto de las variables del cuerpo (con ;; entre una y otra)
+    const [nombre, destinoCrudo, media, textoCrudo] = config.plantillaEnvio.split("|").map((x) => x.trim());
+    const valoresCuerpo = (textoCrudo || "")
+      .split(";;")
+      .map((v) => v.trim())
+      .filter(Boolean);
     // Varios números separados por coma: la campaña va a una lista corta y
     // mandarla de a uno obligaba a un despliegue por destinatario.
     const destinos = (destinoCrudo || "")
@@ -2475,6 +2480,9 @@ if (config.plantillaEnvio) {
     console.log(
       `📣 Plantilla "${nombre}": estado ${pl.status ?? "?"}, categoría ${pl.category ?? "?"}, ` +
         `idioma ${pl.language ?? "?"}, encabezado ${formato}, ${variables} variable(s) en el cuerpo` +
+        // El TEXTO del cuerpo, para poder ver cómo va a quedar el mensaje con
+        // las variables puestas antes de mandárselo a nadie.
+        `\n   Cuerpo: ${String(cuerpo?.text || "(sin cuerpo)").replace(/\n/g, " / ")}` +
         (botones?.length ? `, botones: ${botones.map((b) => `${b.type}:"${b.text}"`).join(" | ")}` : ", sin botones") +
         ".",
     );
@@ -2483,8 +2491,15 @@ if (config.plantillaEnvio) {
       console.log("📣 Sin destino en PLANTILLA_ENVIO: solo se muestra, no se manda nada.");
       return;
     }
-    if (variables > 0) {
-      console.error(`📣 NO la mando: el cuerpo tiene ${variables} variable(s) y no sé con qué llenarlas.`);
+    // El cuerpo con variables se llena con el cuarto campo de PLANTILLA_ENVIO.
+    // Antes esto cortaba el envío sin más: con eso no se podía usar ninguna
+    // plantilla de texto variable (por ejemplo "avisos", que es la única
+    // aprobada para escribirle a los asesores).
+    if (variables > 0 && valoresCuerpo.length !== variables) {
+      console.error(
+        `📣 NO la mando: el cuerpo tiene ${variables} variable(s) y me pasaron ${valoresCuerpo.length}. ` +
+          'Van en el cuarto campo de PLANTILLA_ENVIO: "plantilla|destinos|media|texto", y si son varias, separadas por ";;".',
+      );
       return;
     }
     // Si el encabezado es de media y no nos pasaron la URL, se intenta con el
@@ -2514,6 +2529,9 @@ if (config.plantillaEnvio) {
     }
 
     const components: unknown[] = [];
+    if (variables > 0) {
+      components.push({ type: "body", parameters: valoresCuerpo.map((text) => ({ type: "text", text })) });
+    }
     if (["VIDEO", "IMAGE", "DOCUMENT"].includes(formato)) {
       const tipo = formato.toLowerCase();
       // Una URL va como `link`; un identificador guardado por Meta, como `id`.
@@ -2602,7 +2620,9 @@ if (config.plantillaEnvio) {
       // reintentar la misma plantilla al mismo número con otra media, o con
       // el texto editado, es otro envío y no una repetición. Y que uno ya
       // esté mandado no puede frenar a los demás de la lista.
-      const candado = `plantilla:${nombre}:${destino}:${mediaFinal || "sin-media"}:${huella}`;
+      const candado =
+        `plantilla:${nombre}:${destino}:${mediaFinal || "sin-media"}:${huella}` +
+        (valoresCuerpo.length ? `:${valoresCuerpo.join("|")}` : "");
       if (!(await primeraVez(candado))) {
         repetidos++;
         console.log(`📣 La plantilla "${nombre}" (versión ${huella}) ya se le mandó a ${destino}; no se repite.`);
