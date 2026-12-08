@@ -395,6 +395,22 @@ export class GladymarAgent {
       messages,
     });
     registrarUso(msg.usage);
+    // Un pedido de herramienta cortado por el techo de tokens no se puede
+    // ejecutar: el cliente recibía "no pude generar una respuesta" y la
+    // conversación quedaba trabada (08/12/2026, una clienta que mandó un PDF
+    // para cotizar un proyecto). Se reintenta una vez con más espacio.
+    if (msg.stop_reason === "max_tokens" && msg.content.some((b) => b.type === "tool_use")) {
+      console.warn(`brain: pedido de herramienta cortado por max_tokens (${MAX_TOKENS}); reintento con ${MAX_TOKENS * 4}`);
+      const otra = await this.client.messages.create({
+        model: this.model,
+        max_tokens: MAX_TOKENS * 4,
+        system: permitirPDF ? this.system : this.systemSinPDF,
+        ...(sinHerramientas ? {} : { tools }),
+        messages,
+      });
+      registrarUso(otra.usage);
+      return otra;
+    }
     return msg;
   }
 }
