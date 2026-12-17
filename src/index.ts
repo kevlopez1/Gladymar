@@ -2250,9 +2250,10 @@ async function loguearClientes(): Promise<void> {
 /**
  * Los clientes con más dinero cotizado, al log.
  *
- * Una vez por hora, igual que el resto del tablero. Va el nombre, la ciudad y
- * los últimos cuatro dígitos: con eso el asesor lo encuentra en el panel, y el
- * número completo no queda repetido en los registros.
+ * Una vez por hora, igual que el resto del tablero. Va con el número completo
+ * porque Gerencia pidió poder escribirle directo al cliente grande; los
+ * registros ya traen el número de cada cliente que escribe, así que esto no
+ * expone nada que no estuviera.
  */
 async function loguearClientesGrandes(): Promise<void> {
   const top = await clientesMasGrandes(10);
@@ -2268,7 +2269,7 @@ async function loguearClientesGrandes(): Promise<void> {
   console.log("🏆 Clientes con más cotizado (no es lo mismo que comprado):");
   top.forEach((c, i) => {
     console.log(
-      `🏆 ${i + 1}. ${c.nombre || "(sin nombre)"} · ${c.ciudad || "sin ciudad"} · ...${c.telefonoFin} — ` +
+      `🏆 ${i + 1}. ${c.nombre || "(sin nombre)"} · ${c.ciudad || "sin ciudad"} · +${c.telefono} — ` +
         `Bs ${bs(c.totalBs)} en ${c.cotizaciones} cotización(es), la mayor Bs ${bs(c.mayorBs)}.`,
     );
   });

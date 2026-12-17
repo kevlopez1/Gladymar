@@ -1077,8 +1077,10 @@ export async function totalClientesHistoricos(): Promise<{
 
 /** Un cliente ordenado por lo que se le cotizó. */
 export interface ClienteGrande {
-  /** Últimos 4 dígitos. El número completo está en el panel; acá no hace falta. */
+  /** Últimos 4 dígitos, para identificarlo de un vistazo. */
   telefonoFin: string;
+  /** El número completo: Gerencia necesita poder escribirle al cliente grande. */
+  telefono: string;
   nombre: string | null;
   ciudad: string | null;
   /** Cuántas solicitudes suyas llevaban un monto. */
@@ -1110,7 +1112,7 @@ export async function clientesMasGrandes(limite = 15): Promise<ClienteGrande[] |
   try {
     await tablaLista();
     const res = await p.query<{
-      fin: string; nombre: string | null; ciudad: string | null;
+      fin: string; telefono: string; nombre: string | null; ciudad: string | null;
       cotizaciones: string; total: string; mayor: string;
     }>(
       `WITH montos AS (
@@ -1126,6 +1128,7 @@ export async function clientesMasGrandes(limite = 15): Promise<ClienteGrande[] |
           GROUP BY id, telefono, nombre, ciudad
        )
        SELECT right(telefono, 4)        AS fin,
+              telefono                  AS telefono,
               MAX(nombre)               AS nombre,
               MAX(ciudad)               AS ciudad,
               COUNT(*)                  AS cotizaciones,
@@ -1139,6 +1142,7 @@ export async function clientesMasGrandes(limite = 15): Promise<ClienteGrande[] |
     );
     return res.rows.map((r) => ({
       telefonoFin: r.fin,
+      telefono: r.telefono,
       nombre: r.nombre,
       ciudad: r.ciudad,
       cotizaciones: Number(r.cotizaciones) || 0,
