@@ -49,7 +49,7 @@ import {
   marcarTodoComoVisto,
 } from "./meta/sondeo.js";
 import { datosDePagina, suscribirPagina } from "./meta/tokenPagina.js";
-import { insertarConversacion, obtenerConversaciones, registrarDerivacion, resumenLeads, resultadosRegistrados, primeraVez, borrarMarca, totalClientesHistoricos } from "./db/index.js";
+import { insertarConversacion, obtenerConversaciones, registrarDerivacion, resumenLeads, resultadosRegistrados, primeraVez, borrarMarca, totalClientesHistoricos, clientesMasGrandes } from "./db/index.js";
 import {
   seguimientoAsesorHabilitado,
   pendientes as seguimientosPorPreguntar,
@@ -2247,6 +2247,33 @@ async function loguearClientes(): Promise<void> {
   );
 }
 
+/**
+ * Los clientes con más dinero cotizado, al log.
+ *
+ * Una vez por hora, igual que el resto del tablero. Va el nombre, la ciudad y
+ * los últimos cuatro dígitos: con eso el asesor lo encuentra en el panel, y el
+ * número completo no queda repetido en los registros.
+ */
+async function loguearClientesGrandes(): Promise<void> {
+  const top = await clientesMasGrandes(10);
+  if (!top) {
+    console.warn("🏆 No pude calcular los clientes más grandes (¿Postgres no responde?).");
+    return;
+  }
+  if (!top.length) {
+    console.log("🏆 Todavía no hay ninguna solicitud con monto para rankear.");
+    return;
+  }
+  const bs = (n: number) => n.toLocaleString("es-BO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  console.log("🏆 Clientes con más cotizado (no es lo mismo que comprado):");
+  top.forEach((c, i) => {
+    console.log(
+      `🏆 ${i + 1}. ${c.nombre || "(sin nombre)"} · ${c.ciudad || "sin ciudad"} · ...${c.telefonoFin} — ` +
+        `Bs ${bs(c.totalBs)} en ${c.cotizaciones} cotización(es), la mayor Bs ${bs(c.mayorBs)}.`,
+    );
+  });
+}
+
 async function loguearGastoMeta(): Promise<void> {
   const g = await gastoDeMeta(60);
   if ("error" in g) {
@@ -2708,11 +2735,13 @@ const usoTimer = setInterval(() => {
   void loguearUso();
   void loguearGastoMeta();
   void loguearClientes();
+  void loguearClientesGrandes();
 }, 60 * 60 * 1000);
 if (typeof usoTimer.unref === "function") usoTimer.unref();
 void loguearUso();
 void loguearGastoMeta();
 void loguearClientes();
+void loguearClientesGrandes();
 
 // Plantilla de avisos al equipo: se verifica/crea al arrancar. Best-effort — si
 // Meta falla, el bot arranca igual y los avisos siguen saliendo como texto

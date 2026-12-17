@@ -1074,3 +1074,79 @@ export async function totalClientesHistoricos(): Promise<{
     return null;
   }
 }
+
+/** Un cliente ordenado por lo que se le cotizó. */
+export interface ClienteGrande {
+  /** Últimos 4 dígitos. El número completo está en el panel; acá no hace falta. */
+  telefonoFin: string;
+  nombre: string | null;
+  ciudad: string | null;
+  /** Cuántas solicitudes suyas llevaban un monto. */
+  cotizaciones: number;
+  /** Suma de los montos cotizados, en Bs. */
+  totalBs: number;
+  /** La cotización más grande que se le hizo. */
+  mayorBs: number;
+}
+
+/**
+ * Los clientes con más dinero COTIZADO. No es lo mismo que comprado.
+ *
+ * El bot no sabe quién compró: eso pasa fuera, entre el asesor y el cliente, y
+ * la hoja de despachos —la única fuente de ventas que tocamos— lleva vacía
+ * desde noviembre. Lo más cercano que existe es cuánto se le cotizó a cada
+ * uno, que es intención de compra, no venta.
+ *
+ * El monto no vive en una columna: está escrito dentro del texto del detalle
+ * ("... total Bs 123.456,78"). Se saca con expresión regular y se convierte
+ * del formato boliviano (punto de miles, coma decimal) a número.
+ *
+ * De cada solicitud se toma el monto MAYOR, no la suma: un detalle suele traer
+ * el subtotal de cada ítem y después el total, y sumarlos contaría doble.
+ */
+export async function clientesMasGrandes(limite = 15): Promise<ClienteGrande[] | null> {
+  const p = getPool();
+  if (!p) return null;
+  try {
+    await tablaLista();
+    const res = await p.query<{
+      fin: string; nombre: string | null; ciudad: string | null;
+      cotizaciones: string; total: string; mayor: string;
+    }>(
+      `WITH montos AS (
+         SELECT id, telefono, nombre, ciudad,
+                (regexp_matches(detalle, 'Bs\\s?([0-9][0-9.]*,[0-9]{2})', 'g'))[1] AS crudo
+           FROM solicitudes
+          WHERE telefono IS NOT NULL AND detalle ~ 'Bs\\s?[0-9]'
+       ),
+       porSolicitud AS (
+         SELECT id, telefono, nombre, ciudad,
+                MAX(replace(replace(crudo, '.', ''), ',', '.')::numeric) AS monto
+           FROM montos
+          GROUP BY id, telefono, nombre, ciudad
+       )
+       SELECT right(telefono, 4)        AS fin,
+              MAX(nombre)               AS nombre,
+              MAX(ciudad)               AS ciudad,
+              COUNT(*)                  AS cotizaciones,
+              SUM(monto)                AS total,
+              MAX(monto)                AS mayor
+         FROM porSolicitud
+        GROUP BY telefono
+        ORDER BY total DESC
+        LIMIT $1`,
+      [Math.max(1, Math.min(limite, 100))],
+    );
+    return res.rows.map((r) => ({
+      telefonoFin: r.fin,
+      nombre: r.nombre,
+      ciudad: r.ciudad,
+      cotizaciones: Number(r.cotizaciones) || 0,
+      totalBs: Math.round((Number(r.total) || 0) * 100) / 100,
+      mayorBs: Math.round((Number(r.mayor) || 0) * 100) / 100,
+    }));
+  } catch (err) {
+    console.error("No se pudieron calcular los clientes más grandes:", err);
+    return null;
+  }
+}
