@@ -49,7 +49,7 @@ import {
   marcarTodoComoVisto,
 } from "./meta/sondeo.js";
 import { datosDePagina, suscribirPagina } from "./meta/tokenPagina.js";
-import { insertarConversacion, obtenerConversaciones, registrarDerivacion, resumenLeads, resultadosRegistrados, primeraVez, borrarMarca } from "./db/index.js";
+import { insertarConversacion, obtenerConversaciones, registrarDerivacion, resumenLeads, resultadosRegistrados, primeraVez, borrarMarca, totalClientesHistoricos } from "./db/index.js";
 import {
   seguimientoAsesorHabilitado,
   pendientes as seguimientosPorPreguntar,
@@ -2228,6 +2228,25 @@ async function loguearUso(): Promise<void> {
  * cargo lo generó una campaña (MARKETING) o la atención a clientes
  * (SERVICE/UTILITY).
  */
+/**
+ * Cuántos clientes distintos escribieron desde que el bot existe.
+ *
+ * Va al log por la misma razón que el gasto: el dato vive en Postgres y hasta
+ * ahora había que abrir el navegador con la clave para verlo. Una vez por hora
+ * alcanza: es un acumulado, no se mueve rápido.
+ */
+async function loguearClientes(): Promise<void> {
+  const t = await totalClientesHistoricos();
+  if (!t) {
+    console.warn("👥 No pude contar los clientes históricos (¿Postgres no responde?).");
+    return;
+  }
+  console.log(
+    `👥 Histórico: ${t.clientes} interlocutor(es) distinto(s) en ${t.conversaciones} conversación(es) ` +
+      `registrada(s)${t.desde ? `, desde ${t.desde}` : ""}. (Incluye asesores y el panel, no solo clientes.)`,
+  );
+}
+
 async function loguearGastoMeta(): Promise<void> {
   const g = await gastoDeMeta(60);
   if ("error" in g) {
@@ -2688,10 +2707,12 @@ if (sondeoHabilitado()) {
 const usoTimer = setInterval(() => {
   void loguearUso();
   void loguearGastoMeta();
+  void loguearClientes();
 }, 60 * 60 * 1000);
 if (typeof usoTimer.unref === "function") usoTimer.unref();
 void loguearUso();
 void loguearGastoMeta();
+void loguearClientes();
 
 // Plantilla de avisos al equipo: se verifica/crea al arrancar. Best-effort — si
 // Meta falla, el bot arranca igual y los avisos siguen saliendo como texto

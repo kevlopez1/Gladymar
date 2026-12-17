@@ -1033,3 +1033,44 @@ export async function borrarMarca(clave: string): Promise<void> {
     console.error(`No se pudo borrar la marca "${clave}":`, err);
   }
 }
+
+/**
+ * Cuántos clientes distintos le escribieron al bot DESDE SIEMPRE.
+ *
+ * El `/admin/stats` que ya existía cuenta sobre la planilla de Google, que se
+ * fue limpiando y empezó tarde; los logs de Railway se borran a los días. El
+ * único registro completo es esta tabla, que guarda cada conversación desde
+ * que se encendió el bot.
+ *
+ * Cuenta por TELÉFONO, no por fila: un cliente que escribió cuarenta veces es
+ * un cliente. Los asesores y el panel de administración entran también —
+ * escriben al mismo número— así que es el total de interlocutores, no de
+ * compradores.
+ */
+export async function totalClientesHistoricos(): Promise<{
+  clientes: number;
+  conversaciones: number;
+  desde: string | null;
+} | null> {
+  const p = getPool();
+  if (!p) return null;
+  try {
+    await tablaLista();
+    const res = await p.query<{ clientes: string; conversaciones: string; desde: string | null }>(
+      `SELECT COUNT(DISTINCT telefono) AS clientes,
+              COUNT(*)                 AS conversaciones,
+              MIN(fecha)               AS desde
+         FROM conversaciones`,
+    );
+    const f = res.rows[0];
+    if (!f) return null;
+    return {
+      clientes: Number(f.clientes) || 0,
+      conversaciones: Number(f.conversaciones) || 0,
+      desde: f.desde,
+    };
+  } catch (err) {
+    console.error("No se pudo contar los clientes históricos:", err);
+    return null;
+  }
+}
