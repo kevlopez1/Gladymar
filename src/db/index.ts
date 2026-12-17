@@ -1082,6 +1082,14 @@ export interface ClienteGrande {
   /** El número completo: Gerencia necesita poder escribirle al cliente grande. */
   telefono: string;
   nombre: string | null;
+  /**
+   * El nombre de PERFIL de WhatsApp, que lo elige el dueño de la cuenta.
+   *
+   * Es la mejor pista de si atrás hay una empresa: un particular pone su
+   * nombre o un emoji, una empresa pone la razón social. No dice si la cuenta
+   * es Business —eso Meta no lo informa por la API— pero sí quién es.
+   */
+  perfil: string | null;
   ciudad: string | null;
   /** Cuántas solicitudes suyas llevaban un monto. */
   cotizaciones: number;
@@ -1112,7 +1120,7 @@ export async function clientesMasGrandes(limite = 15): Promise<ClienteGrande[] |
   try {
     await tablaLista();
     const res = await p.query<{
-      fin: string; telefono: string; nombre: string | null; ciudad: string | null;
+      fin: string; telefono: string; nombre: string | null; perfil: string | null; ciudad: string | null;
       cotizaciones: string; total: string; mayor: string;
     }>(
       `WITH montos AS (
@@ -1127,15 +1135,18 @@ export async function clientesMasGrandes(limite = 15): Promise<ClienteGrande[] |
            FROM montos
           GROUP BY id, telefono, nombre, ciudad
        )
-       SELECT right(telefono, 4)        AS fin,
-              telefono                  AS telefono,
-              MAX(nombre)               AS nombre,
+       SELECT right(s.telefono, 4)      AS fin,
+              s.telefono                AS telefono,
+              MAX(s.nombre)             AS nombre,
               MAX(ciudad)               AS ciudad,
               COUNT(*)                  AS cotizaciones,
               SUM(monto)                AS total,
-              MAX(monto)                AS mayor
-         FROM porSolicitud
-        GROUP BY telefono
+              MAX(monto)                AS mayor,
+              -- El nombre de perfil de WhatsApp vive en conversaciones, no acá.
+              (SELECT MAX(c.nombre) FROM conversaciones c
+                WHERE c.telefono = s.telefono AND c.nombre IS NOT NULL AND c.nombre <> '') AS perfil
+         FROM porSolicitud s
+        GROUP BY s.telefono
         ORDER BY total DESC
         LIMIT $1`,
       [Math.max(1, Math.min(limite, 100))],
@@ -1144,6 +1155,7 @@ export async function clientesMasGrandes(limite = 15): Promise<ClienteGrande[] |
       telefonoFin: r.fin,
       telefono: r.telefono,
       nombre: r.nombre,
+      perfil: r.perfil,
       ciudad: r.ciudad,
       cotizaciones: Number(r.cotizaciones) || 0,
       totalBs: Math.round((Number(r.total) || 0) * 100) / 100,

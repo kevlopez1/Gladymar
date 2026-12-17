@@ -2269,7 +2269,9 @@ async function loguearClientesGrandes(): Promise<void> {
   console.log("🏆 Clientes con más cotizado (no es lo mismo que comprado):");
   top.forEach((c, i) => {
     console.log(
-      `🏆 ${i + 1}. ${c.nombre || "(sin nombre)"} · ${c.ciudad || "sin ciudad"} · +${c.telefono} — ` +
+      `🏆 ${i + 1}. ${c.nombre || c.perfil || "(sin nombre)"}` +
+        (c.perfil && c.perfil !== c.nombre ? ` [perfil WA: ${c.perfil}]` : "") +
+        ` · ${c.ciudad || "sin ciudad"} · +${c.telefono} — ` +
         `Bs ${bs(c.totalBs)} en ${c.cotizaciones} cotización(es), la mayor Bs ${bs(c.mayorBs)}.`,
     );
   });
